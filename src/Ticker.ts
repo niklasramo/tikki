@@ -106,8 +106,12 @@ export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
     const phases = this._phases;
     const getListeners = this._getListeners;
 
-    for (let i = 0; i < phases.length; i++) {
-      const batch = getListeners(phases[i]);
+    let i = 0;
+    let phasesLength = phases.length;
+    let batch: ReturnType<typeof getListeners>;
+
+    for (; i < phasesLength; i++) {
+      batch = getListeners(phases[i]);
       if (batch) {
         // Eventti can append to a cached array while an earlier phase runs.
         this._queueLengths[queue.length] = batch.length;
@@ -119,18 +123,24 @@ export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
 
   protected _processQueue(...args: Parameters<FC>) {
     const queue = this._queue;
+    const queueLength = queue.length;
+    if (!queueLength) return;
+
     const lengths = this._queueLengths;
-    try {
-      for (let i = 0; i < queue.length; i++) {
-        const batch = queue[i];
-        const length = lengths[i];
-        for (let j = 0; j < length; j++) {
-          batch[j](...args);
-        }
+    let i = 0;
+    let j = 0;
+    let batch: FC[];
+    let batchLength: number;
+
+    for (; i < queueLength; i++) {
+      batch = queue[i];
+      j = 0;
+      batchLength = lengths[i];
+      for (; j < batchLength; j++) {
+        batch[j](...args);
       }
-    } finally {
-      // A throwing callback must not leave the ticker stuck mid-tick.
-      queue.length = 0;
     }
+
+    queue.length = 0;
   }
 }

@@ -354,7 +354,7 @@ ticker.count( [ phase ] )
 
 Each tick takes a snapshot of the active phases and their callbacks before the first callback runs. Changing the phase order or adding, removing or replacing callbacks affects the next tick. A callback added by an earlier phase waits even if its own phase has yet to run.
 
-Calling `tick()` inside a callback throws. If a callback throws, the rest of that tick is skipped, the queue is cleared and the error propagates to the caller. A manual `AutoTicker.tick()` leaves an existing frame request in place.
+Calling `tick()` inside a callback throws. If a callback throws, the error propagates and the remaining callbacks are skipped. The queue stays populated, so subsequent calls to `tick()` on that instance throw. A manual `AutoTicker.tick()` leaves an existing frame request in place.
 
 **Syntax**
 

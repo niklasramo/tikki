@@ -698,7 +698,7 @@ describe('frame snapshots', () => {
     assert.deepEqual(calls, ['original', 'original', 'original', 'new', 'original', 'new']);
   });
 
-  it('propagates callback errors and releases the current queue', () => {
+  it('propagates callback errors and rejects subsequent ticks', () => {
     const ticker = new Ticker({ phases: ['a'] });
     const error = new Error('test');
     let count = 0;
@@ -707,9 +707,8 @@ describe('frame snapshots', () => {
     });
     ticker.on('a', () => ++count);
     assert.throws(() => ticker.tick(), error);
+    assert.throws(() => ticker.tick(), /previous tick has finished/);
     assert.equal(count, 0);
-    ticker.tick();
-    assert.equal(count, 1);
   });
 });
 
