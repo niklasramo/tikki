@@ -1,4 +1,4 @@
-import { Emitter, EventListenerId, EventName, EmitterDedupe } from 'eventti';
+import { Emitter, EmitterDedupe, type EventListenerId, type EventName } from 'eventti';
 
 import type { UnionToIntersection } from './types.js';
 
@@ -21,6 +21,7 @@ export const TickerDedupe = EmitterDedupe;
 export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
   protected _phases: P[];
   protected _queue: FC[][];
+  protected _queueLengths: number[] = [];
   protected _emitter: Emitter<Record<P, FC>>;
   protected _getListeners: (phase: P) => FC[] | null;
 
@@ -34,7 +35,7 @@ export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
     // Bind the tick method to the instance.
     this.tick = this.tick.bind(this);
 
-    // Bind the emitter's _getListener method to the instance for faster access.
+    // Reuse Eventti's cached listener arrays across ticks.
     this._getListeners = this._emitter['_getListeners'].bind(this._emitter) as (
       phase: P,
     ) => FC[] | null;
@@ -90,7 +91,7 @@ export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
     return this._emitter.off(phase, frameCallbackId);
   }
 
-  count(phase?: P): number | void {
+  count(phase?: P): number {
     return this._emitter.listenerCount(phase);
   }
 
@@ -105,36 +106,31 @@ export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
     const phases = this._phases;
     const getListeners = this._getListeners;
 
-    let i = 0;
-    let phasesLength = phases.length;
-    let batch: ReturnType<typeof getListeners>;
-
-    for (; i < phasesLength; i++) {
-      batch = getListeners(phases[i]);
-      if (batch) queue.push(batch);
+    for (let i = 0; i < phases.length; i++) {
+      const batch = getListeners(phases[i]);
+      if (batch) {
+        // Eventti can append to a cached array while an earlier phase runs.
+        this._queueLengths[queue.length] = batch.length;
+        queue.push(batch);
+      }
     }
     return queue;
   }
 
   protected _processQueue(...args: Parameters<FC>) {
     const queue = this._queue;
-    const queueLength = queue.length;
-    if (!queueLength) return;
-
-    let i = 0;
-    let j = 0;
-    let batch: FC[];
-    let batchLength: number;
-
-    for (; i < queueLength; i++) {
-      batch = queue[i];
-      j = 0;
-      batchLength = batch.length;
-      for (; j < batchLength; j++) {
-        batch[j](...(args as any));
+    const lengths = this._queueLengths;
+    try {
+      for (let i = 0; i < queue.length; i++) {
+        const batch = queue[i];
+        const length = lengths[i];
+        for (let j = 0; j < length; j++) {
+          batch[j](...args);
+        }
       }
+    } finally {
+      // A throwing callback must not leave the ticker stuck mid-tick.
+      queue.length = 0;
     }
-
-    queue.length = 0;
   }
 }

@@ -1,8 +1,14 @@
-import { Ticker, TickerOptions, Phase, FrameCallback, FrameCallbackId } from 'Ticker.js';
+import {
+  Ticker,
+  type TickerOptions,
+  type Phase,
+  type FrameCallback,
+  type FrameCallbackId,
+} from './Ticker.js';
 
 import { createRequestFrame } from './utils/createRequestFrame.js';
 
-import { UnionToIntersection } from './types.js';
+import type { UnionToIntersection } from './types.js';
 
 export type RequestFrame<FC extends FrameCallback = AutoTickerDefaultFrameCallback> = (
   callback: FC,
@@ -12,8 +18,10 @@ export type CancelFrame = () => void;
 
 export type AutoTickerDefaultFrameCallback = (time: number) => void;
 
-export interface AutoTickerOptions<P extends Phase, FC extends FrameCallback>
-  extends TickerOptions<P> {
+export interface AutoTickerOptions<
+  P extends Phase,
+  FC extends FrameCallback,
+> extends TickerOptions<P> {
   paused?: boolean;
   onDemand?: boolean;
   requestFrame?: RequestFrame<FC>;
@@ -98,9 +106,6 @@ export class AutoTicker<
     // Make sure the queue is empty.
     this._assertEmptyQueue();
 
-    // Clear the cancel frame reference.
-    this._cancelFrame = null;
-
     // Request the next frame if onDemand is false.
     if (!this._onDemand) this._request();
 
@@ -143,9 +148,16 @@ export class AutoTicker<
     return id;
   }
 
+  // Only a frame delivered by the provider consumes the pending request.
+  // A direct call to tick() leaves that request in place.
+  protected _onFrame = (...args: Parameters<FC>) => {
+    this._cancelFrame = null;
+    this.tick(...args);
+  };
+
   protected _request(): void {
-    if (this._paused || this._cancelFrame) return;
-    this._cancelFrame = this._requestFrame(this.tick as FC);
+    if (this._paused || this._cancelFrame || (this._onDemand && this._empty)) return;
+    this._cancelFrame = this._requestFrame(this._onFrame as FC);
   }
 
   protected _cancel(): void {

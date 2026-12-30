@@ -518,13 +518,14 @@ describe('AutoTicker', () => {
   });
 
   describe('options', () => {
-    describe('defaults', () => {
+    it('uses the default options', () => {
       const ticker = new AutoTicker();
       assert.deepEqual(ticker.phases, []);
       assert.equal(ticker.dedupe, TickerDedupe.ADD);
       assert.equal(typeof ticker.getId(() => {}), 'symbol');
       assert.equal(ticker.paused, false);
       assert.equal(ticker.onDemand, false);
+      ticker.paused = true;
     });
 
     describe('paused', () => {
@@ -533,6 +534,7 @@ describe('AutoTicker', () => {
         const tickerB = new AutoTicker({ paused: false });
         assert.equal(tickerA.paused, true);
         assert.equal(tickerB.paused, false);
+        tickerB.paused = true;
       });
     });
 
@@ -542,6 +544,7 @@ describe('AutoTicker', () => {
         const tickerB = new AutoTicker({ onDemand: false });
         assert.equal(tickerA.onDemand, true);
         assert.equal(tickerB.onDemand, false);
+        tickerB.paused = true;
       });
     });
 
@@ -553,6 +556,7 @@ describe('AutoTicker', () => {
         };
         const ticker = new AutoTicker({ requestFrame });
         assert.equal(ticker.requestFrame, requestFrame);
+        ticker.paused = true;
       });
     });
   });
@@ -577,6 +581,7 @@ describe('AutoTicker', () => {
           }
 
           if (counter === 20) {
+            ticker.paused = true;
             ticker.off();
             resolve();
           }
@@ -652,5 +657,139 @@ describe('AutoTicker', () => {
         }, 100);
       });
     });
+  });
+});
+
+describe('frame snapshots', () => {
+  it('defers additions to a later phase even when that phase already has listeners', () => {
+    const ticker = new Ticker({ phases: ['read', 'write'] });
+    const calls: string[] = [];
+    ticker.once('read', () => ticker.on('write', () => calls.push('added')));
+    ticker.on('write', () => calls.push('existing'));
+    ticker.tick();
+    assert.deepEqual(calls, ['existing']);
+    ticker.tick();
+    assert.deepEqual(calls, ['existing', 'existing', 'added']);
+  });
+
+  it('uses the original phase order and callbacks until the tick finishes', () => {
+    const ticker = new Ticker({ phases: ['read', 'write'] });
+    const calls: string[] = [];
+    ticker.once('read', () => {
+      ticker.off('write');
+      ticker.phases = ['write', 'read'];
+      ticker.on('write', () => calls.push('new'));
+    });
+    ticker.on('read', () => calls.push('read'));
+    ticker.on('write', () => calls.push('old'));
+    ticker.tick();
+    ticker.tick();
+    assert.deepEqual(calls, ['read', 'old', 'new', 'read']);
+  });
+
+  it('keeps the original snapshot when a phase occurs twice', () => {
+    const ticker = new Ticker({ phases: ['a', 'a'] });
+    const calls: string[] = [];
+    ticker.once('a', () => ticker.on('a', () => calls.push('new')));
+    ticker.on('a', () => calls.push('original'));
+    ticker.tick();
+    assert.deepEqual(calls, ['original', 'original']);
+    ticker.tick();
+    assert.deepEqual(calls, ['original', 'original', 'original', 'new', 'original', 'new']);
+  });
+
+  it('propagates callback errors and releases the current queue', () => {
+    const ticker = new Ticker({ phases: ['a'] });
+    const error = new Error('test');
+    let count = 0;
+    ticker.once('a', () => {
+      throw error;
+    });
+    ticker.on('a', () => ++count);
+    assert.throws(() => ticker.tick(), error);
+    assert.equal(count, 0);
+    ticker.tick();
+    assert.equal(count, 1);
+  });
+});
+
+function createFrames() {
+  const pending = new Set<(time: number) => void>();
+  return {
+    pending,
+    request(callback: (time: number) => void) {
+      const frame = (time: number) => callback(time);
+      pending.add(frame);
+      return () => pending.delete(frame);
+    },
+    advance(time: number) {
+      for (const frame of [...pending]) {
+        if (pending.delete(frame)) frame(time);
+      }
+    },
+  };
+}
+
+describe('frame scheduling', () => {
+  it('does not request an empty frame when an idle on-demand ticker resumes', () => {
+    const frames = createFrames();
+    const ticker = new AutoTicker({ paused: true, onDemand: true, requestFrame: frames.request });
+    ticker.paused = false;
+    assert.equal(frames.pending.size, 0);
+  });
+
+  it('cancels the next frame when a callback pauses the ticker after a manual tick', () => {
+    const frames = createFrames();
+    const ticker = new AutoTicker({ phases: ['paint'], requestFrame: frames.request });
+    ticker.once('paint', () => {
+      ticker.paused = true;
+    });
+    ticker.tick(1);
+    assert.equal(frames.pending.size, 0);
+  });
+
+  for (const onDemand of [false, true]) {
+    it(`keeps a single frame when ticking manually with onDemand=${onDemand}`, () => {
+      const frames = createFrames();
+      const ticker = new AutoTicker({ phases: ['paint'], onDemand, requestFrame: frames.request });
+      const times: number[] = [];
+      ticker.on('paint', (time) => times.push(time));
+      ticker.tick(1);
+      ticker.tick(2);
+      assert.equal(frames.pending.size, 1);
+      frames.advance(3);
+      assert.deepEqual(times, [1, 2, 3]);
+      ticker.paused = true;
+      assert.equal(frames.pending.size, 0);
+    });
+  }
+
+  it('switches frame providers without leaving a callback on the previous one', () => {
+    const first = createFrames();
+    const second = createFrames();
+    const ticker = new AutoTicker({ phases: ['paint'], requestFrame: first.request });
+    const times: number[] = [];
+    ticker.on('paint', (time) => times.push(time));
+    ticker.requestFrame = second.request;
+    assert.equal(first.pending.size, 0);
+    first.advance(1);
+    second.advance(2);
+    assert.deepEqual(times, [2]);
+    ticker.paused = true;
+    assert.equal(second.pending.size, 0);
+  });
+
+  it('stays idle until a registered phase becomes active', () => {
+    const frames = createFrames();
+    const ticker = new AutoTicker<'paint'>({ onDemand: true, requestFrame: frames.request });
+    let count = 0;
+    ticker.on('paint', () => ++count);
+    frames.advance(1);
+    assert.equal(count, 0);
+    assert.equal(frames.pending.size, 0);
+    ticker.phases = ['paint'];
+    frames.advance(2);
+    assert.equal(count, 1);
+    ticker.paused = true;
   });
 });

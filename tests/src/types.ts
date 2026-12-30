@@ -76,8 +76,7 @@ import { Ticker, AutoTicker, createRequestFrame } from '../../src/index.js';
 
 {
   type CustomFrameCallback =
-    | ((a: number, b?: undefined) => void)
-    | ((a: string, b: [number]) => void);
+    ((a: number, b?: undefined) => void) | ((a: string, b: [number]) => void);
 
   const ticker = new Ticker<'test', CustomFrameCallback>({
     phases: ['test'],
@@ -274,4 +273,11 @@ import { Ticker, AutoTicker, createRequestFrame } from '../../src/index.js';
 
   // @ts-expect-error
   ticker.requestFrame = createRequestFrame();
+}
+
+{
+  const ticker = new Ticker({ phases: ['read', 'write'] });
+  const total: number = ticker.count();
+  const active: number = ticker.count('read');
+  void [total, active];
 }
