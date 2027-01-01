@@ -10,16 +10,16 @@ export type FrameCallback = (...args: any) => void;
 
 export type TickerDedupe = EmitterDedupe;
 
-export interface TickerOptions<P extends Phase> {
-  phases?: P[];
+export interface TickerOptions<P extends Phase = Phase> {
+  phases?: readonly P[];
   dedupe?: TickerDedupe;
   getId?: (frameCallback: FrameCallback) => FrameCallbackId;
 }
 
 export const TickerDedupe = EmitterDedupe;
 
-export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
-  protected _phases: P[];
+export class Ticker<P extends Phase = Phase, FC extends FrameCallback = FrameCallback> {
+  protected _phases: readonly P[];
   protected _queue: FC[][];
   protected _queueLengths: number[] = [];
   protected _emitter: Emitter<Record<P, FC>>;
@@ -45,7 +45,7 @@ export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
     return this._phases;
   }
 
-  set phases(phases: P[]) {
+  set phases(phases: readonly P[]) {
     this._phases = phases;
   }
 
@@ -87,7 +87,11 @@ export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
     return this._emitter.once(phase, frameCallback as FC, frameCallbackId);
   }
 
+  off(phase?: P): void;
+  off(phase: P, frameCallbackId?: FrameCallbackId): void;
   off(phase?: P, frameCallbackId?: FrameCallbackId): void {
+    // Eventti treats a missing phase as a request to clear everything.
+    if (phase === undefined && frameCallbackId !== undefined) return;
     return this._emitter.off(phase, frameCallbackId);
   }
 

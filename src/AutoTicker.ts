@@ -18,17 +18,18 @@ export type CancelFrame = () => void;
 
 export type AutoTickerDefaultFrameCallback = (time: number) => void;
 
-export interface AutoTickerOptions<
-  P extends Phase,
-  FC extends FrameCallback,
-> extends TickerOptions<P> {
+export type AutoTickerOptions<
+  P extends Phase = Phase,
+  FC extends FrameCallback = AutoTickerDefaultFrameCallback,
+> = TickerOptions<P> & {
   paused?: boolean;
   onDemand?: boolean;
-  requestFrame?: RequestFrame<FC>;
-}
+} & ([FC] extends [AutoTickerDefaultFrameCallback]
+    ? { requestFrame?: RequestFrame<FC> }
+    : { requestFrame: RequestFrame<FC> });
 
 export class AutoTicker<
-  P extends Phase,
+  P extends Phase = Phase,
   FC extends FrameCallback = AutoTickerDefaultFrameCallback,
 > extends Ticker<P, FC> {
   protected _paused: boolean;
@@ -37,7 +38,12 @@ export class AutoTicker<
   protected _cancelFrame: CancelFrame | null;
   protected _empty: boolean;
 
-  constructor(options: AutoTickerOptions<P, FC> = {}) {
+  constructor(
+    ...args: [FC] extends [AutoTickerDefaultFrameCallback]
+      ? [options?: AutoTickerOptions<P, FC>]
+      : [options: AutoTickerOptions<P, FC>]
+  );
+  constructor(options: Partial<AutoTickerOptions<P, FC>> = {}) {
     const {
       paused = false,
       onDemand = false,
@@ -61,7 +67,7 @@ export class AutoTicker<
     return this._phases;
   }
 
-  set phases(phases: P[]) {
+  set phases(phases: readonly P[]) {
     this._phases = phases;
     if (phases.length) {
       this._empty = false;
@@ -122,8 +128,13 @@ export class AutoTicker<
     // Request the next frame if onDemand is true.
     if (this._onDemand) this._request();
 
-    // Process the queue.
-    this._processQueue(...args);
+    try {
+      this._processQueue(...args);
+    } catch (error) {
+      // A failed tick leaves the queue populated. Don't schedule another one.
+      this.paused = true;
+      throw error;
+    }
   }
 
   on(
@@ -161,8 +172,9 @@ export class AutoTicker<
   }
 
   protected _cancel(): void {
-    if (!this._cancelFrame) return;
-    this._cancelFrame();
+    const cancel = this._cancelFrame;
+    if (!cancel) return;
     this._cancelFrame = null;
+    cancel();
   }
 }

@@ -1,5 +1,11 @@
 import { assert } from 'chai';
-import { Ticker, AutoTicker, TickerDedupe } from '../../src/index.js';
+import {
+  Ticker,
+  AutoTicker,
+  TickerDedupe,
+  createRequestFrame,
+  createXrRequestFrame,
+} from '../../src/index.js';
 
 const VALID_FRAME_CALLBACK_IDS = [
   null,
@@ -325,7 +331,7 @@ describe('Ticker', () => {
         ticker.off();
         ticker.tick(1);
 
-        assert.equal(1, 1);
+        assert.equal(ticker.count(), 0);
       });
     });
 
@@ -339,11 +345,21 @@ describe('Ticker', () => {
         ticker.off('fail');
         ticker.tick(1);
 
-        assert.equal(1, 1);
+        assert.equal(ticker.count(), 1);
       });
     });
 
     describe('ticker.off(phase, frameCallbackId)', () => {
+      it('does not clear the ticker when an id is passed without a phase', () => {
+        const ticker = new Ticker({ phases: ['a', 'b'] });
+        const id = ticker.on('a', () => {}, 0);
+        ticker.on('b', () => {});
+
+        // @ts-expect-error JavaScript callers can supply an undefined phase.
+        ticker.off(undefined, id);
+        assert.equal(ticker.count(), 2);
+      });
+
       it(`should remove specific frame callback of a specific phase that matches the provided frame callback id`, () => {
         const ticker = new Ticker({ phases: ['test'] });
         let value = '';
@@ -748,6 +764,17 @@ describe('frame scheduling', () => {
     assert.equal(frames.pending.size, 0);
   });
 
+  it('releases the frame before running a provider’s cancellation callback', () => {
+    let calls = 0;
+    const ticker = new AutoTicker({
+      requestFrame: () => () => {
+        if (++calls === 1) ticker.paused = true;
+      },
+    });
+    ticker.paused = true;
+    assert.equal(calls, 1);
+  });
+
   it('cancels the next frame when a callback pauses the ticker after a manual tick', () => {
     const frames = createFrames();
     const ticker = new AutoTicker({ phases: ['paint'], requestFrame: frames.request });
@@ -759,6 +786,30 @@ describe('frame scheduling', () => {
   });
 
   for (const onDemand of [false, true]) {
+    for (const manual of [false, true]) {
+      it(`pauses on a callback error with onDemand=${onDemand}, manual=${manual}`, () => {
+        const frames = createFrames();
+        const ticker = new AutoTicker({
+          phases: ['paint'],
+          onDemand,
+          requestFrame: frames.request,
+        });
+        const error = new Error('paint failed');
+        ticker.once('paint', () => {
+          throw error;
+        });
+        ticker.on('paint', () => assert.fail());
+
+        assert.equal(frames.pending.size, 1);
+        assert.throws(() => (manual ? ticker.tick(1) : frames.advance(1)), error);
+        assert.equal(frames.pending.size, 0);
+        ticker.once('paint', () => assert.fail());
+        assert.equal(frames.pending.size, 0);
+        assert.isTrue(ticker.paused);
+        assert.throws(() => ticker.tick(2), /previous tick has finished/);
+      });
+    }
+
     it(`keeps a single frame when ticking manually with onDemand=${onDemand}`, () => {
       const frames = createFrames();
       const ticker = new AutoTicker({ phases: ['paint'], onDemand, requestFrame: frames.request });
@@ -789,11 +840,12 @@ describe('frame scheduling', () => {
     assert.equal(second.pending.size, 0);
   });
 
-  it('stays idle until a registered phase becomes active', () => {
+  it('goes idle after checking an inactive phase and wakes on assignment', () => {
     const frames = createFrames();
     const ticker = new AutoTicker<'paint'>({ onDemand: true, requestFrame: frames.request });
     let count = 0;
     ticker.on('paint', () => ++count);
+    assert.equal(frames.pending.size, 1);
     frames.advance(1);
     assert.equal(count, 0);
     assert.equal(frames.pending.size, 0);
@@ -801,5 +853,65 @@ describe('frame scheduling', () => {
     frames.advance(2);
     assert.equal(count, 1);
     ticker.paused = true;
+  });
+});
+
+describe('frame providers', () => {
+  it('cancels a request and delivers a timestamp to the next callback', async () => {
+    const request = createRequestFrame();
+    let called = false;
+    const cancel = request(() => {
+      called = true;
+    });
+    cancel();
+
+    const time = await new Promise<number>((resolve) => request(resolve));
+    assert.isFinite(time);
+    assert.isFalse(called);
+  });
+
+  if (typeof requestAnimationFrame === 'undefined') {
+    it('uses the requested frame interval for the timer fallback', () => {
+      const original = globalThis.setTimeout;
+      let delay: number | undefined;
+      try {
+        globalThis.setTimeout = (_, ms) => {
+          delay = ms;
+          return 0;
+        };
+        createRequestFrame(40)(() => {});
+        assert.equal(delay, 25);
+      } finally {
+        globalThis.setTimeout = original;
+      }
+    });
+  }
+
+  it('forwards the XR timestamp and frame and cancels through the session', () => {
+    const frame = {} as XRFrame;
+    let pending: XRFrameRequestCallback;
+    let cancelled: number | undefined;
+    const session = {
+      requestAnimationFrame(callback) {
+        assert.strictEqual(this, session);
+        pending = callback;
+        return 0;
+      },
+      cancelAnimationFrame(id) {
+        assert.strictEqual(this, session);
+        cancelled = id;
+      },
+    } as XRSession;
+
+    const request = createXrRequestFrame(session);
+    const cancel = request(() => assert.fail());
+    cancel();
+    assert.equal(cancelled, 0);
+
+    const calls: unknown[] = [];
+    request((time, xrFrame) => calls.push(time, xrFrame));
+    pending!(42, frame);
+    assert.equal(calls[0], 42);
+    assert.strictEqual(calls[1], frame);
   });
 });

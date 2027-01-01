@@ -16,7 +16,7 @@ Tikki requires Eventti 4.1.0 or later in the 4.x series. Earlier versions can re
 ### Node
 
 ```
-npm install tikki eventti@^4.1.0
+npm install tikki@4 eventti@^4.1.0
 ```
 
 ```ts
@@ -33,7 +33,7 @@ The published TypeScript declarations reference the DOM library and the included
   {
     "imports": {
       "eventti": "https://cdn.jsdelivr.net/npm/eventti@4.1.0/dist/index.js",
-      "tikki": "https://cdn.jsdelivr.net/npm/tikki@3/dist/index.js"
+      "tikki": "https://cdn.jsdelivr.net/npm/tikki@4/dist/index.js"
     }
   }
 </script>
@@ -42,6 +42,15 @@ The published TypeScript declarations reference the DOM library and the included
   const ticker = new Ticker();
 </script>
 ```
+
+### Upgrading from 3.x
+
+- Install Eventti 4.1.0 or a newer 4.x version alongside Tikki 4.
+- `AutoTickerOptions` is now a type alias. If you augmented the old interface, use an intersection type instead.
+- Assign a new phase list instead of mutating `ticker.phases`. TypeScript now treats it as readonly. You can pass tuples declared with `as const` directly.
+- If your `AutoTicker` callback needs more than a timestamp or expects a different first argument, supply a matching [frame provider](#custom-frame-request). This also applies when you start paused. For a purely manual loop, use `Ticker`.
+- Pass the phase along with the id when calling `off`. TypeScript rejects `off(undefined, id)`. In JavaScript that call now does nothing, so use `off()` to clear the ticker.
+- If a callback throws, `AutoTicker` now pauses and cancels its pending frame. The failed ticker still rejects subsequent ticks.
 
 ## Usage
 
@@ -111,7 +120,7 @@ ticker.paused = false;
 
 ### On-demand ticking
 
-With `onDemand: true`, the ticker stops requesting frames when a tick finds no callbacks in active phases. It requests the next frame before running callbacks, so the last callback may leave one pending frame. Registering another callback or assigning active phases wakes the ticker.
+With `onDemand: true`, the ticker stops requesting frames when a tick finds no callbacks in active phases. It requests the next frame before running callbacks, so the last callback may leave one pending frame. Registering another callback or assigning active phases wakes the ticker unless it is paused.
 
 ```ts
 import { AutoTicker } from 'tikki';
@@ -120,9 +129,97 @@ const ticker = new AutoTicker({ phases: ['paint'], onDemand: true });
 ticker.once('paint', (time) => console.log('paint', time));
 ```
 
+### Fixed-step game loop
+
+What if your game needs three physics updates before the next paint? Give physics its own `Ticker` and tick it inside an `AutoTicker` callback. The browser sets the pace for drawing. You set the pace for physics.
+
+This example moves an element with `id="ball"` back and forth. Each physics step takes its own snapshot, so a callback added during one step can run in the next step of the same display frame.
+
+```ts
+import { AutoTicker, Ticker } from 'tikki';
+
+const ball = document.getElementById('ball')!;
+const frames = new AutoTicker({ phases: ['update', 'draw'], paused: document.hidden });
+const physics = new Ticker<'move' | 'bounce', (dt: number) => void>({
+  phases: ['move', 'bounce'],
+});
+
+const step = 1 / 120; // Seconds per physics step.
+let lastTime: number | undefined;
+let elapsed = 0;
+let x = 0;
+let speed = 120;
+
+physics.on('move', (dt) => {
+  x += speed * dt;
+});
+physics.on('bounce', () => {
+  if (x >= 240 || x <= 0) speed = -speed;
+});
+
+frames.on('update', (time) => {
+  elapsed += (time - (lastTime ?? time)) / 1000;
+  lastTime = time;
+
+  // Catch up at most eight steps per frame. Keep the fractional remainder.
+  const steps = Math.floor(elapsed / step);
+  elapsed -= steps * step;
+  for (let i = 0; i < Math.min(steps, 8); i++) physics.tick(step);
+});
+
+frames.on('draw', () => {
+  ball.style.transform = `translateX(${x}px)`;
+});
+
+document.addEventListener('visibilitychange', () => {
+  lastTime = undefined;
+  frames.paused = document.hidden;
+});
+```
+
+Repeating a phase in a single ticker's phase list works too if you want the same snapshot and arguments for every repetition.
+
+### Batching DOM reads and writes
+
+For an occasional job, [on-demand ticking](#on-demand-ticking) and `once()` work nicely. Queue both phases up front. A write registered inside a read waits until the next tick.
+
+If the same jobs run on every scroll, register them once and request a tick only when something changes. Here's a scroll progress bar. Give `#progress` a width of `100%` and a `transform-origin` of `left`.
+
+```ts
+import { Ticker } from 'tikki';
+
+const bar = document.getElementById('progress')!;
+const ticker = new Ticker({ phases: ['read', 'write'] });
+let pending = false;
+let progress = 0;
+
+ticker.on('read', () => {
+  const root = document.documentElement;
+  const distance = root.scrollHeight - root.clientHeight;
+  progress = distance > 0 ? Math.max(0, Math.min(1, root.scrollTop / distance)) : 0;
+});
+
+ticker.on('write', () => {
+  bar.style.transform = `scaleX(${progress})`;
+  pending = false;
+});
+
+function invalidate() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(ticker.tick);
+}
+
+window.addEventListener('scroll', invalidate);
+window.addEventListener('resize', invalidate);
+invalidate();
+```
+
+`tick` is bound to the ticker. You can hand it straight to the browser. Even if a hundred events arrive before the next frame, the bar gets one read and one write.
+
 ### Custom frame request
 
-You can provide your own frame request to the ticker. This can be useful if you want to e.g. track the delta time between frames and provide it to the frame callbacks.
+The default provider supplies one timestamp in milliseconds. To pass a delta too, create your own provider. Here the first delta is zero, including after a pause cancels a pending frame.
 
 ```typescript
 import { AutoTicker } from 'tikki';
@@ -131,15 +228,15 @@ import { AutoTicker } from 'tikki';
 type FrameCallback = (time: number, deltaTime: number) => void;
 
 // Create a custom frame request that tracks time and delta time.
-const createRequestFrame = () => {
-  let prevTime = 0;
+const createDeltaRequestFrame = () => {
+  let prevTime: number | undefined;
 
   // The frame request method should accept a single argument - a callback which
   // receives any arguments you see fit. These arguments are then passed to the
   // frame callbacks.
   return (callback: FrameCallback) => {
     const rafId = requestAnimationFrame((time) => {
-      const deltaTime = prevTime < time ? time - prevTime : 0;
+      const deltaTime = time - (prevTime ?? time);
       prevTime = time;
       callback(time, deltaTime);
     });
@@ -147,6 +244,7 @@ const createRequestFrame = () => {
     // The frame request method should return a function that cancels the
     // frame request.
     return () => {
+      prevTime = undefined;
       cancelAnimationFrame(rafId);
     };
   };
@@ -155,7 +253,7 @@ const createRequestFrame = () => {
 // Provide the custom requestFrame method to the ticker on init.
 const ticker = new AutoTicker<'test', FrameCallback>({
   phases: ['test'],
-  requestFrame: createRequestFrame(),
+  requestFrame: createDeltaRequestFrame(),
 });
 
 // Add a frame callback to the ticker.
@@ -213,7 +311,7 @@ ticker.on('test', (time, frame) => {
   - [getId](#tickergetid)
   - [on( phase, frameCallback, [ frameCallbackId ] )](#tickeron)
   - [once( phase, frameCallback, [ frameCallbackId ] )](#tickeronce)
-  - [off( [ phase ], [ frameCallbackId ] )](#tickeroff)
+  - [off( [ phase, [ frameCallbackId ] ] )](#tickeroff)
   - [count( [ phase ] )](#tickercount)
   - [tick( [ ...args ] )](#tickertick)
 - [AutoTicker](#autoticker)
@@ -239,7 +337,7 @@ const ticker = new Ticker( [ options ] );
 
 - **phases**
   - See [phases](#tickerphases) docs.
-  - Accepts: [`Phase[]`](#phase).
+  - Accepts: [`readonly Phase[]`](#phase).
   - Optional. Defaults to `[]`.
 - **dedupe**
   - See [dedupe](#tickerdedupe) docs.
@@ -252,9 +350,11 @@ const ticker = new Ticker( [ options ] );
 
 #### ticker.phases
 
-Type: [`Phase[]`](#phase).
+Type: [`readonly Phase[]`](#phase).
 
-Assign a new array to change the active phases and their order. Repeating a phase runs its recurring callbacks for each occurrence. A one-off callback still runs only once. Assigning `ticker.phases` also tells an idle `AutoTicker` to check for work.
+Tikki keeps the array you give it. Assign a new array to change the active phases and their order. Repeating a phase runs its recurring callbacks for each occurrence. A one-off callback still runs only once. Assigning `ticker.phases` also tells an idle `AutoTicker` to check for work.
+
+TypeScript infers the phase names from the array. To start without active phases, use `new Ticker()` or specify the allowed names with `new Ticker<'read' | 'write'>()`. An empty array literal alone can infer `never`.
 
 #### ticker.dedupe
 
@@ -316,20 +416,21 @@ ticker.once( phase, frameCallback, [ frameCallbackId ] );
 
 #### ticker.off()
 
-Remove a frame callback or multiple frame callbacks. If no _frameCallbackId_ is provided all frame callbacks for the specified phase will be removed. If no _phase_ is provided all frame callbacks from the ticker will be removed.
+Call `off()` to clear the ticker, `off(phase)` to clear one phase or `off(phase, id)` to remove one registration. Supplying an id without a phase is a type error and does nothing at runtime.
 
 **Syntax**
 
 ```
-ticker.off( [ phase ], [ frameCallbackId ] );
+ticker.off();
+ticker.off(phase);
+ticker.off(phase, frameCallbackId);
 ```
 
 **Parameters**
 
 1. **phase**
-   - The phase you want to remove frame callbacks from.
+   - The phase you want to remove frame callbacks from. Required when passing a callback id.
    - Accepts: [`Phase`](#phase).
-   - _optional_
 2. **frameCallbackId**
    - The id of the frame callback you want to remove.
    - Accepts: [`FrameCallbackId`](#framecallbackid).
@@ -356,7 +457,13 @@ ticker.count( [ phase ] )
 
 Each tick takes a snapshot of the active phases and their callbacks before the first callback runs. Changing the phase order or adding, removing or replacing callbacks affects the next tick. A callback added by an earlier phase waits even if its own phase has yet to run.
 
-Calling `tick()` inside a callback throws. If a callback throws, the error propagates and the remaining callbacks are skipped. The queue stays populated, so subsequent calls to `tick()` on that instance throw. A manual `AutoTicker.tick()` leaves an existing frame request in place.
+Callbacks run synchronously. Tikki doesn't wait for returned promises or handle their rejections. Calling `tick()` on the same ticker while it's already ticking throws. A successful manual `AutoTicker.tick()` leaves any pending frame request in place.
+
+**What if a callback throws?**
+
+Tikki skips the rest of the tick and lets the error propagate. That way a write won't run with stale data after a failed read. `AutoTicker` also pauses and cancels its pending frame, even when you called `tick()` manually.
+
+The unfinished queue stays in place. Further ticks on that instance throw, even after `off()` or unpausing. If you can handle an error locally, catch it inside the callback before it escapes. Otherwise, fix the application state and create a new ticker. Tikki doesn't roll back work you've already done.
 
 **Syntax**
 
@@ -398,13 +505,13 @@ const ticker = new AutoTicker( [ options ] );
 - **requestFrame**
   - See [requestFrame](#autotickerrequestframe) docs.
   - Accepts a [`RequestFrame`](#requestframe) function.
-  - Optional. Defaults to `createRequestFrame()`, which uses `requestAnimationFrame` (if available) and falls back to `setTimeout`.
+  - Defaults to `createRequestFrame()`, which uses `requestAnimationFrame` when available and falls back to `setTimeout`. TypeScript requires a custom provider when your callback cannot be called with just a numeric timestamp.
 
 #### autoticker.paused
 
 Type: `boolean`.
 
-Defines if the ticker is paused. If `true` the ticker won't tick automatically until unpaused. You can change this property dynamically at any time to pause/unpause the ticker.
+Set to `true` to cancel the pending frame and pause automatic ticking. Manual ticks still work while paused. An [uncaught callback error](#tickertick) also pauses the ticker and leaves the tick unfinished.
 
 #### autoticker.onDemand
 
@@ -416,7 +523,7 @@ Set to `true` for [on-demand ticking](#on-demand-ticking) or `false` for continu
 
 Type: [`RequestFrame`](#requestframe).
 
-The provider schedules a callback for a future frame and returns a function that cancels the request. Switching providers cancels the pending request and schedules a replacement with the new provider.
+The provider should schedule the callback once, on a future frame, and return a function that cancels the request without throwing. Switching providers cancels any pending request and schedules its replacement with the new provider.
 
 ### Types
 
@@ -466,8 +573,8 @@ type TickerDedupe = 'add' | 'update' | 'ignore' | 'throw';
 #### TickerOptions
 
 ```ts
-interface TickerOptions<P extends Phase> {
-  phases?: P[];
+interface TickerOptions<P extends Phase = Phase> {
+  phases?: readonly P[];
   dedupe?: TickerDedupe;
   getId?: (frameCallback: FrameCallback) => FrameCallbackId;
 }
@@ -476,11 +583,15 @@ interface TickerOptions<P extends Phase> {
 #### AutoTickerOptions
 
 ```ts
-interface AutoTickerOptions<P extends Phase, FC extends FrameCallback> extends TickerOptions<P> {
+type AutoTickerOptions<
+  P extends Phase = Phase,
+  FC extends FrameCallback = AutoTickerDefaultFrameCallback,
+> = TickerOptions<P> & {
   paused?: boolean;
   onDemand?: boolean;
-  requestFrame?: RequestFrame<FC>;
-}
+} & ([FC] extends [AutoTickerDefaultFrameCallback]
+    ? { requestFrame?: RequestFrame<FC> }
+    : { requestFrame: RequestFrame<FC> });
 ```
 
 #### RequestFrame
