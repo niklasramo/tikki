@@ -672,6 +672,17 @@ describe('frame snapshots', () => {
     assert.deepEqual(calls, ['existing', 'existing', 'added']);
   });
 
+  it('keeps a replacement when a queued one-off callback runs with the same id', () => {
+    const ticker = new Ticker({ phases: ['read', 'write'] });
+    const calls: string[] = [];
+    ticker.once('read', () => ticker.on('write', () => calls.push('new'), 'id'));
+    ticker.once('write', () => calls.push('old'), 'id');
+    ticker.tick();
+    assert.deepEqual(calls, ['old']);
+    ticker.tick();
+    assert.deepEqual(calls, ['old', 'new']);
+  });
+
   it('uses the original phase order and callbacks until the tick finishes', () => {
     const ticker = new Ticker({ phases: ['read', 'write'] });
     const calls: string[] = [];

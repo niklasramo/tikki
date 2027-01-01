@@ -11,10 +11,12 @@ Tikki is a game/animation loop _orchestrator_ that allows you to group frame cal
 
 ## Install
 
+Tikki requires Eventti 4.1.0 or later in the 4.x series. Earlier versions can remove a new callback when a queued one-off callback runs with the same id.
+
 ### Node
 
 ```
-npm install tikki eventti
+npm install tikki eventti@^4.1.0
 ```
 
 ```ts
@@ -30,7 +32,7 @@ The published TypeScript declarations reference the DOM library and the included
 <script type="importmap">
   {
     "imports": {
-      "eventti": "https://cdn.jsdelivr.net/npm/eventti@4/dist/index.js",
+      "eventti": "https://cdn.jsdelivr.net/npm/eventti@4.1.0/dist/index.js",
       "tikki": "https://cdn.jsdelivr.net/npm/tikki@3/dist/index.js"
     }
   }
