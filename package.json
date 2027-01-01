@@ -86,8 +86,8 @@
   },
   "overrides": {
     "mocha": {
-      "minimatch": "11.0.31",
-      "glob": "15.0.20"
+      "minimatch@10": "11.0.33",
+      "glob@13": "15.0.21"
     }
   }
 }

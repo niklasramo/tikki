@@ -360,7 +360,7 @@ TypeScript infers the phase names from the array. To start without active phases
 
 Type: [`TickerDedupe`](#tickerdedupe).
 
-Defines how a duplicate frame callback id is handled:
+Ids are scoped to a phase. You can use the same id for a read and a write. If you reuse an id within a phase, `dedupe` decides what happens.
 
 - `"add"`: the existing callback (of the id) is removed and the new callback is appended to the phase's callback queue.
 - `"update"`: the existing callback (of the id) is replaced with the new callback without changing the index of the callback in the phase's callback queue.
@@ -375,7 +375,7 @@ Type:
 (frameCallback: FrameCallback) => FrameCallbackId;
 ```
 
-A function which is used to get the frame callback id. By default Tikki uses `Symbol()` to create unique ids, but you can provide your own function if you want to use something else. Receives the frame callback as the first (and only) argument.
+When you omit the id, `on()` and `once()` pass the original frame callback to `getId`. By default you get a fresh `Symbol()`. Your own function can return any value except `undefined`. A counter is fine. Registration is still in progress, so avoid ticking the ticker or changing its registrations inside `getId`.
 
 #### ticker.on()
 
@@ -416,7 +416,9 @@ ticker.once( phase, frameCallback, [ frameCallbackId ] );
 
 #### ticker.off()
 
-Call `off()` to clear the ticker, `off(phase)` to clear one phase or `off(phase, id)` to remove one registration. Supplying an id without a phase is a type error and does nothing at runtime.
+Call `off()` to remove all registrations, `off(phase)` to clear one phase or `off(phase, id)` to remove one registration. Passing `undefined` as the id clears the whole phase. Supplying an id without a phase is a type error and does nothing at runtime.
+
+Removing callbacks leaves the current tick's snapshot intact. To stop a continuous `AutoTicker` from requesting frames, set `paused` to `true`.
 
 **Syntax**
 
@@ -434,7 +436,7 @@ ticker.off(phase, frameCallbackId);
 2. **frameCallbackId**
    - The id of the frame callback you want to remove.
    - Accepts: [`FrameCallbackId`](#framecallbackid).
-   - _optional_
+   - Optional.
 
 #### ticker.count()
 
@@ -461,9 +463,9 @@ Callbacks run synchronously. Tikki doesn't wait for returned promises or handle 
 
 **What if a callback throws?**
 
-Tikki skips the rest of the tick and lets the error propagate. That way a write won't run with stale data after a failed read. `AutoTicker` also pauses and cancels its pending frame, even when you called `tick()` manually.
+If an error escapes a callback, Tikki skips the rest of the tick and lets the error propagate. That way a write won't run with stale data after a failed read. `AutoTicker` handles this once per batch. It pauses and cancels its pending frame, even when you called `tick()` manually.
 
-The unfinished queue stays in place. Further ticks on that instance throw, even after `off()` or unpausing. If you can handle an error locally, catch it inside the callback before it escapes. Otherwise, fix the application state and create a new ticker. Tikki doesn't roll back work you've already done.
+The unfinished queue stays in place. Further ticks on that instance throw, even after `off()` or unpausing. If you can safely continue, handle the error inside the callback. The other callbacks will run as usual. Otherwise, fix the application state and create a new ticker. Tikki doesn't roll back work you've already done.
 
 **Syntax**
 
@@ -524,6 +526,8 @@ Set to `true` for [on-demand ticking](#on-demand-ticking) or `false` for continu
 Type: [`RequestFrame`](#requestframe).
 
 The provider should schedule the callback once, on a future frame, and return a function that cancels the request without throwing. Switching providers cancels any pending request and schedules its replacement with the new provider.
+
+To restore the default provider, import `createRequestFrame` from `tikki` and assign `ticker.requestFrame = createRequestFrame()`. Its optional `fallbackFPS` argument defaults to 60 and only affects the timer fallback. For WebXR, use `createXrRequestFrame(xrSession)`. See [Custom frame request](#custom-frame-request).
 
 ### Types
 
