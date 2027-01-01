@@ -71,7 +71,7 @@
     "@types/mocha": "10.0.10",
     "chai": "6.3.0",
     "dotenv": "18.0.10",
-    "eventti": "4.0.3",
+    "eventti": "4.1.0",
     "karma": "6.4.4",
     "karma-browserstack-launcher": "1.6.0",
     "karma-mocha": "2.0.1",

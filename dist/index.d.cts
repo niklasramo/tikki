@@ -12,10 +12,10 @@ export interface TickerOptions<P extends Phase> {
   getId?: (frameCallback: FrameCallback) => FrameCallbackId;
 }
 export declare const TickerDedupe: {
-  readonly ADD: "add";
-  readonly UPDATE: "update";
-  readonly IGNORE: "ignore";
-  readonly THROW: "throw";
+  readonly ADD: 'add';
+  readonly UPDATE: 'update';
+  readonly IGNORE: 'ignore';
+  readonly THROW: 'throw';
 };
 export declare class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
   protected _phases: P[];
