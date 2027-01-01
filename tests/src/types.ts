@@ -300,9 +300,11 @@ import {
 
   // @ts-expect-error A readonly tuple still infers the allowed phases.
   auto.on('other', () => {});
-  // @ts-expect-error Assign a new phase list instead of mutating the shared array.
+  // @ts-expect-error Assigned arrays must use the inferred phase names.
+  auto.phases = ['other'];
+  // @ts-expect-error The property accepts assignments but the array is readonly.
   ticker.phases.push('read');
-  // @ts-expect-error The same applies to AutoTicker.
+  // @ts-expect-error AutoTicker also exposes a readonly array.
   auto.phases.reverse();
 }
 

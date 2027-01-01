@@ -857,16 +857,19 @@ describe('frame scheduling', () => {
     assert.equal(second.pending.size, 0);
   });
 
-  it('goes idle after checking an inactive phase and wakes on assignment', () => {
+  it('wakes an idle on-demand ticker when a previous phase list is reassigned', () => {
     const frames = createFrames();
-    const ticker = new AutoTicker<'paint'>({ onDemand: true, requestFrame: frames.request });
+    const phases = ['paint'] as const;
+    const ticker = new AutoTicker({ phases, onDemand: true, requestFrame: frames.request });
     let count = 0;
+    ticker.phases = [];
     ticker.on('paint', () => ++count);
     assert.equal(frames.pending.size, 1);
     frames.advance(1);
     assert.equal(count, 0);
     assert.equal(frames.pending.size, 0);
-    ticker.phases = ['paint'];
+    ticker.phases = phases;
+    assert.strictEqual(ticker.phases, phases);
     frames.advance(2);
     assert.equal(count, 1);
     ticker.paused = true;

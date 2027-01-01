@@ -7,6 +7,10 @@ export type FrameCallbackId = EventListenerId;
 export type FrameCallback = (...args: any) => void;
 export type TickerDedupe = EmitterDedupe;
 export interface TickerOptions<P extends Phase = Phase> {
+  /**
+   * Tikki keeps this array by reference. Treat it as readonly and assign
+   * `ticker.phases` to change the active phases.
+   */
   phases?: readonly P[];
   dedupe?: TickerDedupe;
   getId?: (frameCallback: FrameCallback) => FrameCallbackId;
@@ -24,6 +28,10 @@ export declare class Ticker<P extends Phase = Phase, FC extends FrameCallback = 
   protected _emitter: Emitter<Record<P, FC>>;
   protected _getListeners: (phase: P) => FC[] | null;
   constructor(options?: TickerOptions<P>);
+  /**
+   * Assign `ticker.phases` to change the active phases or their order.
+   * You can reuse an existing array. In-place changes are unsupported.
+   */
   get phases(): readonly P[];
   set phases(phases: readonly P[]);
   get dedupe(): TickerDedupe;
@@ -58,6 +66,11 @@ export declare class AutoTicker<P extends Phase = Phase, FC extends FrameCallbac
   protected _cancelFrame: CancelFrame | null;
   protected _empty: boolean;
   constructor(...args: [FC] extends [AutoTickerDefaultFrameCallback] ? [options?: AutoTickerOptions<P, FC>] : [options: AutoTickerOptions<P, FC>]);
+  /**
+   * Assign `ticker.phases` to change the active phases or their order.
+   * Assigning a nonempty array wakes an idle ticker unless paused.
+   * In-place changes bypass the setter and are unsupported.
+   */
   get phases(): readonly P[];
   set phases(phases: readonly P[]);
   get paused(): boolean;

@@ -11,6 +11,10 @@ export type FrameCallback = (...args: any) => void;
 export type TickerDedupe = EmitterDedupe;
 
 export interface TickerOptions<P extends Phase = Phase> {
+  /**
+   * Tikki keeps this array by reference. Treat it as readonly and assign
+   * `ticker.phases` to change the active phases.
+   */
   phases?: readonly P[];
   dedupe?: TickerDedupe;
   getId?: (frameCallback: FrameCallback) => FrameCallbackId;
@@ -41,7 +45,11 @@ export class Ticker<P extends Phase = Phase, FC extends FrameCallback = FrameCal
     ) => FC[] | null;
   }
 
-  get phases() {
+  /**
+   * Assign `ticker.phases` to change the active phases or their order.
+   * You can reuse an existing array. In-place changes are unsupported.
+   */
+  get phases(): readonly P[] {
     return this._phases;
   }
 

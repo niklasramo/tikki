@@ -63,7 +63,12 @@ export class AutoTicker<
     if (!paused && !onDemand) this._request();
   }
 
-  get phases() {
+  /**
+   * Assign `ticker.phases` to change the active phases or their order.
+   * Assigning a nonempty array wakes an idle ticker unless paused.
+   * In-place changes bypass the setter and are unsupported.
+   */
+  get phases(): readonly P[] {
     return this._phases;
   }
 

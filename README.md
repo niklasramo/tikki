@@ -47,7 +47,7 @@ The published TypeScript declarations reference the DOM library and the included
 
 - Install Eventti 4.1.0 or a newer 4.x version alongside Tikki 4.
 - `AutoTickerOptions` is now a type alias. If you augmented the old interface, use an intersection type instead.
-- Assign a new phase list instead of mutating `ticker.phases`. TypeScript now treats it as readonly. You can pass tuples declared with `as const` directly.
+- Change phases by assigning [`ticker.phases`](#tickerphases). The array is now readonly in TypeScript. You can reuse existing arrays, including tuples declared with `as const`.
 - If your `AutoTicker` callback needs more than a timestamp or expects a different first argument, supply a matching [frame provider](#custom-frame-request). This also applies when you start paused. For a purely manual loop, use `Ticker`.
 - Pass the phase along with the id when calling `off`. TypeScript rejects `off(undefined, id)`. In JavaScript that call now does nothing, so use `off()` to clear the ticker.
 - If a callback throws, `AutoTicker` now pauses and cancels its pending frame. The failed ticker still rejects subsequent ticks.
@@ -58,7 +58,7 @@ Tikki comes in two flavors: `Ticker` and `AutoTicker`.
 
 `Ticker` class is basically just a thin wrapper around [Eventti](https://github.com/niklasramo/eventti)'s `Emitter` with a few tweaks to make it more suitable for our specific use case of orchestrating frame callbacks:
 
-- It replaces the concept of events with _phases_ which are a group of frame callbacks that are executed together. The order of phases can be changed dynamically whenever you want, it's just an array of phase names (`ticker.phases`). This can be useful for e.g. separating game/physics/rendering logic into different phases. You can even provide the same phase multiple times in which case its recurring callbacks are emitted multiple times on tick.
+- It groups frame callbacks into _phases_. Assign [`ticker.phases`](#tickerphases) to choose which phases run and in what order. For example, you can run physics twice before rendering by assigning `['physics', 'physics', 'render']`.
 - It replaces the `emit` method with a `tick` method, which executes all the frame callbacks of all the phases (in the order defined in `ticker.phases`) with the arguments you provide. You can think of it as a "batched emit" method.
 
 `AutoTicker` class extends the `Ticker` class and provides extra features to automatically tick the ticker on every animation frame, so it can be used as a drop-in replacement for your basic animation loop. It defaults to `requestAnimationFrame` and falls back to `setTimeout` in environments where `requestAnimationFrame` is not supported. You can also provide your own `requestFrame` method if you wish.
@@ -79,7 +79,8 @@ type Phases = 'a' | 'b' | 'c';
 type FrameCallback = (time: number, dt: number) => void;
 
 // Create a ticker instance and define the phases.
-const ticker = new Ticker<Phases, FrameCallback>({ phases: ['a', 'b', 'c'] });
+const phases = ['a', 'b', 'c'] as const;
+const ticker = new Ticker<Phases, FrameCallback>({ phases });
 
 // Register callbacks before the first tick.
 const id = ticker.on('a', (time, dt) => console.log('a', time, dt));
@@ -89,6 +90,8 @@ ticker.once('c', (time, dt) => console.log('c once', time, dt));
 ticker.tick(16, 16); // a, b, c once
 ticker.phases = ['b', 'a'];
 ticker.tick(32, 16); // b, a
+ticker.phases = phases; // Reuse the original array.
+ticker.tick(48, 16); // a, b
 
 ticker.off('a', id); // Remove a specific registration.
 ticker.off('b'); // Remove all callbacks from b.
@@ -120,7 +123,7 @@ ticker.paused = false;
 
 ### On-demand ticking
 
-With `onDemand: true`, the ticker stops requesting frames when a tick finds no callbacks in active phases. It requests the next frame before running callbacks, so the last callback may leave one pending frame. Registering another callback or assigning active phases wakes the ticker unless it is paused.
+With `onDemand: true`, the ticker stops requesting frames when a tick finds no callbacks in active phases. It requests the next frame before running callbacks, so the last callback may leave one pending frame. Registering a callback or assigning a nonempty array to [`ticker.phases`](#tickerphases) wakes the ticker unless it is paused.
 
 ```ts
 import { AutoTicker } from 'tikki';
@@ -352,7 +355,11 @@ const ticker = new Ticker( [ options ] );
 
 Type: [`readonly Phase[]`](#phase).
 
-Tikki keeps the array you give it. Assign a new array to change the active phases and their order. Repeating a phase runs its recurring callbacks for each occurrence. A one-off callback still runs only once. Assigning `ticker.phases` also tells an idle `AutoTicker` to check for work.
+Change the active phases or their order by assigning `ticker.phases`. You can reuse an existing array. If you assign it during a tick, the change takes effect on the next tick.
+
+Tikki keeps the array you give it, so treat it as readonly even through other references. In-place changes such as `push()` or `reverse()` are unsupported. They bypass the setter that tells an idle `AutoTicker` to check for work.
+
+Repeating a phase runs its recurring callbacks for each occurrence. A one-off callback still runs only once.
 
 TypeScript infers the phase names from the array. To start without active phases, use `new Ticker()` or specify the allowed names with `new Ticker<'read' | 'write'>()`. An empty array literal alone can infer `never`.
 
