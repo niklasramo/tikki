@@ -61,15 +61,13 @@
     "ts-check": "tsc --noEmit",
     "format": "prettier --write --no-error-on-unmatched-pattern \"./**/*\"",
     "format-check": "prettier --check --no-error-on-unmatched-pattern \"./**/*\"",
-    "test-types": "tsc -p tsconfig.dist.json"
-  },
-  "dependencies": {
-    "@types/webxr": "^0.5.24"
+    "test-types": "tsc -p tsconfig.dist.json && tsc -p tsconfig.dist.json --lib ESNext,WebWorker"
   },
   "devDependencies": {
     "@size-limit/preset-small-lib": "14.3.0",
     "@types/chai": "5.2.3",
     "@types/mocha": "10.0.10",
+    "@types/webxr": "0.5.24",
     "chai": "6.3.0",
     "dotenv": "18.0.10",
     "eventti": "4.1.0",

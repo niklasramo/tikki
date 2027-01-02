@@ -26,7 +26,7 @@ const ticker = new Ticker();
 
 The default Node scheduler uses timers.
 
-Tikki's TypeScript declarations load the DOM library and the included `@types/webxr` dependency, even in a Node project. In a worker-only project, TypeScript reports conflicting globals between `DOM` and `WebWorker` when `skipLibCheck` is `false`.
+Tikki uses your project's TypeScript environment. Node and Web Worker projects can keep `skipLibCheck: false` without loading DOM or WebXR declarations.
 
 ### Browser
 
@@ -48,6 +48,7 @@ Tikki's TypeScript declarations load the DOM library and the included `@types/we
 ### Upgrading from 3.x
 
 - Install Eventti 4.1.0 or a newer 4.x version alongside Tikki 4.
+- Only projects using [WebXR](#webxr) need WebXR types. You can remove any WebXR declarations you added solely to get Tikki 3 to compile.
 - `AutoTickerOptions` is now a type alias. If you augmented the old interface, use an intersection type instead.
 - Change phases by assigning [`ticker.phases`](#tickerphases). The array is now readonly in TypeScript. You can reuse existing arrays, including tuples declared with `as const`.
 - If your `AutoTicker` callback needs more than a timestamp or expects a different first argument, supply a matching [frame provider](#custom-frame-request). This also applies when you start paused. For a purely manual loop, use `Ticker`.
@@ -267,7 +268,17 @@ ticker.on('test', (time, deltaTime) => {
 });
 ```
 
-Tikki exports a `createXrRequestFrame` method, which you can use to request [XRSession](https://developer.mozilla.org/en-US/docs/Web/API/XRSession) animation frames.
+### WebXR
+
+Use `createXrRequestFrame` to request animation frames from an [XRSession](https://developer.mozilla.org/en-US/docs/Web/API/XRSession).
+
+Tikki infers the session and frame types from your project's `navigator.xr` declarations. If TypeScript doesn't know about `navigator.xr` yet, install the WebXR types in your browser project.
+
+```sh
+npm install --save-dev @types/webxr
+```
+
+Include `"webxr"` in `compilerOptions.types` in your browser project's `tsconfig.json`, keeping any existing entries. If you set `compilerOptions.lib` explicitly, include `"DOM"` there too.
 
 ```typescript
 import { AutoTicker, createXrRequestFrame, type XrFrameCallback } from 'tikki';
@@ -536,7 +547,7 @@ Type: [`RequestFrame`](#requestframe).
 
 The provider should schedule the callback once, on a future frame, and return a function that cancels the request without throwing. Switching providers cancels any pending request and schedules its replacement with the new provider.
 
-To restore the default provider, import `createRequestFrame` from `tikki` and assign `ticker.requestFrame = createRequestFrame()`. Its optional `fallbackFPS` argument defaults to 60 and only affects the timer fallback. For WebXR, use `createXrRequestFrame(xrSession)`. See [Custom frame request](#custom-frame-request).
+To restore the default provider, import `createRequestFrame` from `tikki` and assign `ticker.requestFrame = createRequestFrame()`. Its optional `fallbackFPS` argument defaults to 60 and only affects the timer fallback. For [WebXR](#webxr), use `createXrRequestFrame(xrSession)`. See [Custom frame request](#custom-frame-request).
 
 ### Types
 
@@ -568,8 +579,9 @@ type Phase = string | number | symbol;
 ```ts
 type FrameCallback = (...args: any) => void;
 type AutoTickerDefaultFrameCallback = (time: number) => void;
-type XrFrameCallback = XRFrameRequestCallback;
 ```
+
+With [WebXR types](#webxr) enabled, `XrFrameCallback` is the session's `XRFrameRequestCallback`. Without them, `XrFrameCallback` and the session parameter of `createXrRequestFrame` resolve to `never`.
 
 #### FrameCallbackId
 

@@ -9,6 +9,7 @@ import {
   createXrRequestFrame,
   type TickerOptions,
   type AutoTickerOptions,
+  type XrFrameCallback,
 } from '../../src/index.js';
 
 //
@@ -366,6 +367,8 @@ import {
 
 declare const session: XRSession;
 {
+  // @ts-expect-error The timestamp alone cannot supply an XR frame.
+  new AutoTicker<'draw', XrFrameCallback>();
   const requestFrame = createXrRequestFrame(session);
   const xr = new AutoTicker({ phases: ['draw'], requestFrame });
   xr.on('draw', (time, frame) => {

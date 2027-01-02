@@ -1,5 +1,3 @@
-/// <reference lib="dom" />
-/// <reference types="webxr" />
 import { Emitter, EmitterDedupe, EventListenerId, EventName } from "eventti";
 type UnionToIntersection<U> = (U extends any ? (x: U) => void : never) extends ((x: infer I) => void) ? I : never;
 export type Phase = EventName;
@@ -86,7 +84,19 @@ export declare class AutoTicker<P extends Phase = Phase, FC extends FrameCallbac
   protected _request(): void;
   protected _cancel(): void;
 }
-export declare function createRequestFrame(fallbackFPS?: number): (callback: FrameRequestCallback) => () => void;
-export type XrFrameCallback = XRFrameRequestCallback;
-export declare function createXrRequestFrame(xrSession: XRSession): (callback: XrFrameCallback) => () => void;
+export declare function createRequestFrame(fallbackFPS?: number): RequestFrame;
+type XrSession = typeof globalThis extends {
+  navigator: {
+    xr?: {
+      requestSession(...args: never[]): Promise<infer Session>;
+    } | undefined;
+  };
+} ? Extract<Session, {
+  requestAnimationFrame(callback: () => void): number;
+  cancelAnimationFrame(id: number): void;
+}> : never;
+/** Enable WebXR types in the browser project to get the XR frame callback. */
+export type XrFrameCallback = Parameters<XrSession['requestAnimationFrame']>[0];
+/** Requires WebXR declarations, e.g. `@types/webxr`, in the calling project. */
+export declare function createXrRequestFrame(xrSession: XrSession): (callback: XrFrameCallback) => () => void;
 export {};
