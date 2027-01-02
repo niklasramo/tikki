@@ -6,14 +6,19 @@ module.exports = function (config) {
       project: 'Tikki',
       name: 'Tikki test',
       video: false,
+      // Give the tunnel and its browsers the same id so parallel CI runs stay isolated.
+      localIdentifier: process.env.GITHUB_RUN_ID,
+      'browserstack.localIdentifier': process.env.GITHUB_RUN_ID,
       username: process.env.BROWSERSTACK_USERNAME,
       accessKey: process.env.BROWSERSTACK_ACCESS_KEY,
     },
 
     basePath: '',
     frameworks: ['mocha'],
+    // BrowserStack can take longer than Mocha's default 2s to deliver real frames.
+    client: { mocha: { timeout: 10000 } },
     plugins: ['karma-mocha', 'karma-mocha-reporter', 'karma-browserstack-launcher'],
-    files: ['./tests/dist/index.global.js'],
+    files: ['./tests/dist/index.iife.js'],
     reporters: ['mocha', 'BrowserStack'],
     logLevel: config.LOG_INFO,
     colors: true,

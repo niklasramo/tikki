@@ -1,8 +1,14 @@
-import { Ticker, TickerOptions, Phase, FrameCallback, FrameCallbackId } from 'Ticker.js';
+import {
+  Ticker,
+  type TickerOptions,
+  type Phase,
+  type FrameCallback,
+  type FrameCallbackId,
+} from './Ticker.js';
 
 import { createRequestFrame } from './utils/createRequestFrame.js';
 
-import { UnionToIntersection } from './types.js';
+import type { UnionToIntersection } from './types.js';
 
 export type RequestFrame<FC extends FrameCallback = AutoTickerDefaultFrameCallback> = (
   callback: FC,
@@ -12,15 +18,18 @@ export type CancelFrame = () => void;
 
 export type AutoTickerDefaultFrameCallback = (time: number) => void;
 
-export interface AutoTickerOptions<P extends Phase, FC extends FrameCallback>
-  extends TickerOptions<P> {
+export type AutoTickerOptions<
+  P extends Phase = Phase,
+  FC extends FrameCallback = AutoTickerDefaultFrameCallback,
+> = TickerOptions<P> & {
   paused?: boolean;
   onDemand?: boolean;
-  requestFrame?: RequestFrame<FC>;
-}
+} & ([FC] extends [AutoTickerDefaultFrameCallback]
+    ? { requestFrame?: RequestFrame<FC> }
+    : { requestFrame: RequestFrame<FC> });
 
 export class AutoTicker<
-  P extends Phase,
+  P extends Phase = Phase,
   FC extends FrameCallback = AutoTickerDefaultFrameCallback,
 > extends Ticker<P, FC> {
   protected _paused: boolean;
@@ -29,7 +38,12 @@ export class AutoTicker<
   protected _cancelFrame: CancelFrame | null;
   protected _empty: boolean;
 
-  constructor(options: AutoTickerOptions<P, FC> = {}) {
+  constructor(
+    ...args: [FC] extends [AutoTickerDefaultFrameCallback]
+      ? [options?: AutoTickerOptions<P, FC>]
+      : [options: AutoTickerOptions<P, FC>]
+  );
+  constructor(options: Partial<AutoTickerOptions<P, FC>> = {}) {
     const {
       paused = false,
       onDemand = false,
@@ -49,11 +63,16 @@ export class AutoTicker<
     if (!paused && !onDemand) this._request();
   }
 
-  get phases() {
+  /**
+   * Assign `ticker.phases` to change the active phases or their order.
+   * Assigning a nonempty array wakes an idle ticker unless paused.
+   * In-place changes bypass the setter and are unsupported.
+   */
+  get phases(): readonly P[] {
     return this._phases;
   }
 
-  set phases(phases: P[]) {
+  set phases(phases: readonly P[]) {
     this._phases = phases;
     if (phases.length) {
       this._empty = false;
@@ -98,9 +117,6 @@ export class AutoTicker<
     // Make sure the queue is empty.
     this._assertEmptyQueue();
 
-    // Clear the cancel frame reference.
-    this._cancelFrame = null;
-
     // Request the next frame if onDemand is false.
     if (!this._onDemand) this._request();
 
@@ -117,8 +133,13 @@ export class AutoTicker<
     // Request the next frame if onDemand is true.
     if (this._onDemand) this._request();
 
-    // Process the queue.
-    this._processQueue(...args);
+    try {
+      this._processQueue(...args);
+    } catch (error) {
+      // A failed tick leaves the queue populated. Don't schedule another one.
+      this.paused = true;
+      throw error;
+    }
   }
 
   on(
@@ -143,14 +164,22 @@ export class AutoTicker<
     return id;
   }
 
+  // Only a frame delivered by the provider consumes the pending request.
+  // A direct call to tick() leaves that request in place.
+  protected _onFrame = (...args: Parameters<FC>) => {
+    this._cancelFrame = null;
+    this.tick(...args);
+  };
+
   protected _request(): void {
-    if (this._paused || this._cancelFrame) return;
-    this._cancelFrame = this._requestFrame(this.tick as FC);
+    if (this._paused || this._cancelFrame || (this._onDemand && this._empty)) return;
+    this._cancelFrame = this._requestFrame(this._onFrame as FC);
   }
 
   protected _cancel(): void {
-    if (!this._cancelFrame) return;
-    this._cancelFrame();
+    const cancel = this._cancelFrame;
+    if (!cancel) return;
     this._cancelFrame = null;
+    cancel();
   }
 }

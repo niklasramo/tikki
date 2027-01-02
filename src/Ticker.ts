@@ -1,4 +1,4 @@
-import { Emitter, EventListenerId, EventName, EmitterDedupe } from 'eventti';
+import { Emitter, EmitterDedupe, type EventListenerId, type EventName } from 'eventti';
 
 import type { UnionToIntersection } from './types.js';
 
@@ -10,17 +10,22 @@ export type FrameCallback = (...args: any) => void;
 
 export type TickerDedupe = EmitterDedupe;
 
-export interface TickerOptions<P extends Phase> {
-  phases?: P[];
+export interface TickerOptions<P extends Phase = Phase> {
+  /**
+   * Tikki keeps this array by reference. Treat it as readonly and assign
+   * `ticker.phases` to change the active phases.
+   */
+  phases?: readonly P[];
   dedupe?: TickerDedupe;
   getId?: (frameCallback: FrameCallback) => FrameCallbackId;
 }
 
 export const TickerDedupe = EmitterDedupe;
 
-export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
-  protected _phases: P[];
+export class Ticker<P extends Phase = Phase, FC extends FrameCallback = FrameCallback> {
+  protected _phases: readonly P[];
   protected _queue: FC[][];
+  protected _queueLengths: number[] = [];
   protected _emitter: Emitter<Record<P, FC>>;
   protected _getListeners: (phase: P) => FC[] | null;
 
@@ -34,17 +39,21 @@ export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
     // Bind the tick method to the instance.
     this.tick = this.tick.bind(this);
 
-    // Bind the emitter's _getListener method to the instance for faster access.
+    // Reuse Eventti's cached listener arrays across ticks.
     this._getListeners = this._emitter['_getListeners'].bind(this._emitter) as (
       phase: P,
     ) => FC[] | null;
   }
 
-  get phases() {
+  /**
+   * Assign `ticker.phases` to change the active phases or their order.
+   * You can reuse an existing array. In-place changes are unsupported.
+   */
+  get phases(): readonly P[] {
     return this._phases;
   }
 
-  set phases(phases: P[]) {
+  set phases(phases: readonly P[]) {
     this._phases = phases;
   }
 
@@ -86,11 +95,15 @@ export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
     return this._emitter.once(phase, frameCallback as FC, frameCallbackId);
   }
 
+  off(phase?: P): void;
+  off(phase: P, frameCallbackId?: FrameCallbackId): void;
   off(phase?: P, frameCallbackId?: FrameCallbackId): void {
+    // Eventti treats a missing phase as a request to clear everything.
+    if (phase === undefined && frameCallbackId !== undefined) return;
     return this._emitter.off(phase, frameCallbackId);
   }
 
-  count(phase?: P): number | void {
+  count(phase?: P): number {
     return this._emitter.listenerCount(phase);
   }
 
@@ -111,7 +124,11 @@ export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
 
     for (; i < phasesLength; i++) {
       batch = getListeners(phases[i]);
-      if (batch) queue.push(batch);
+      if (batch) {
+        // Eventti can append to a cached array while an earlier phase runs.
+        this._queueLengths[queue.length] = batch.length;
+        queue.push(batch);
+      }
     }
     return queue;
   }
@@ -121,6 +138,7 @@ export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
     const queueLength = queue.length;
     if (!queueLength) return;
 
+    const lengths = this._queueLengths;
     let i = 0;
     let j = 0;
     let batch: FC[];
@@ -129,9 +147,9 @@ export class Ticker<P extends Phase, FC extends FrameCallback = FrameCallback> {
     for (; i < queueLength; i++) {
       batch = queue[i];
       j = 0;
-      batchLength = batch.length;
+      batchLength = lengths[i];
       for (; j < batchLength; j++) {
-        batch[j](...(args as any));
+        batch[j](...args);
       }
     }
 
