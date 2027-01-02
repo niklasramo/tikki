@@ -16,8 +16,6 @@ jobs:
           node-version: '26.x'
       - run: npm ci
       - run: npm run format-check
-      - run: npm run build-lib
-      - run: npm run build-tests
       - run: npm run test
         env:
           BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}

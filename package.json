@@ -50,9 +50,10 @@
     "LICENSE.md"
   ],
   "scripts": {
-    "test": "npm run ts-check && npm run test-types && npm run test-node && npm run test-browser",
-    "test-browser": "karma start karma.conf.cjs",
-    "test-node": "mocha tests/dist/index.js",
+    "test": "npm run ts-check && npm run build-lib && npm run test-types && npm run test-node && npm run karma",
+    "test-browser": "npm run build-tests && npm run karma",
+    "test-node": "npm run build-tests && mocha tests/dist/index.js",
+    "karma": "karma start karma.conf.cjs",
     "test-size": "size-limit",
     "build": "npm run ts-check && npm run format && npm run build-lib && npm run build-tests",
     "build-lib": "tsdown --config tsdown.config.lib.ts",

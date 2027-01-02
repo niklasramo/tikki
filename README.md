@@ -619,6 +619,12 @@ type RequestFrame<FC extends FrameCallback = (time: number) => void> = (
 type CancelFrame = () => void;
 ```
 
+## Running the tests
+
+After `npm ci`, run `npm run test-node` for the Node suite or `npm run test-browser` for the browser suite. Both commands build the tests first. The browser suite requires `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`.
+
+Run `npm test` to check the source and generated types and run both suites.
+
 ## License
 
 Copyright © 2022-2025, Niklas Rämö (inramo@gmail.com). Licensed under the MIT license.
