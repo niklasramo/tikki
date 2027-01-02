@@ -24,7 +24,9 @@ import { Ticker } from 'tikki';
 const ticker = new Ticker();
 ```
 
-The published TypeScript declarations reference the DOM library and the included `@types/webxr` dependency. These browser types become available to TypeScript even in a Node project. The default Node scheduler uses timers.
+The default Node scheduler uses timers.
+
+Tikki's TypeScript declarations load the DOM library and the included `@types/webxr` dependency, even in a Node project. In a worker-only project, TypeScript reports conflicting globals between `DOM` and `WebWorker` when `skipLibCheck` is `false`.
 
 ### Browser
 
@@ -344,7 +346,7 @@ const ticker = new Ticker( [ options ] );
   - Optional. Defaults to `[]`.
 - **dedupe**
   - See [dedupe](#tickerdedupe) docs.
-  - Accepts: [`TickerDedupe`](#tickerdedupe).
+  - Accepts: [`TickerDedupe`](#tickerdedupe-1).
   - Optional. Defaults to `"add"`.
 - **getId**
   - See [getId](#tickergetid) docs.
@@ -365,7 +367,7 @@ TypeScript infers the phase names from the array. To start without active phases
 
 #### ticker.dedupe
 
-Type: [`TickerDedupe`](#tickerdedupe).
+Type: [`TickerDedupe`](#tickerdedupe-1).
 
 Ids are scoped to a phase. You can use the same id for a read and a write. If you reuse an id within a phase, `dedupe` decides what happens.
 

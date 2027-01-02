@@ -15,6 +15,8 @@ module.exports = function (config) {
 
     basePath: '',
     frameworks: ['mocha'],
+    // BrowserStack can take longer than Mocha's default 2s to deliver real frames.
+    client: { mocha: { timeout: 10000 } },
     plugins: ['karma-mocha', 'karma-mocha-reporter', 'karma-browserstack-launcher'],
     files: ['./tests/dist/index.iife.js'],
     reporters: ['mocha', 'BrowserStack'],
